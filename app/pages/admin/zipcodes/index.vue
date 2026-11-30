@@ -13,7 +13,7 @@
       <form id="zipcode-form" class="zipcode-form" @submit.prevent="save">
         <AppSelect v-model="form.country_id" :options="countryOptions" label="Country" placeholder="Select Country" required :allow-empty="false" :disabled="saving" :error="fieldErrors.country_id?.[0]" />
         <label for="zipcode-values">Zipcodes <span class="required">*</span></label>
-        <textarea id="zipcode-values" v-model="form.zipcodes" class="tw:textarea" rows="6" maxlength="50000" placeholder="e.g. 00123, 560001, SW1A 1AA" required :disabled="saving" :aria-invalid="Boolean(fieldErrors.zipcodes)" aria-describedby="zipcode-help zipcode-error" />
+        <textarea id="zipcode-values" v-model="form.zipcodes" class="tw:textarea" rows="6" maxlength="10000000" placeholder="e.g. 00123, 560001, SW1A 1AA" required :disabled="saving" :aria-invalid="Boolean(fieldErrors.zipcodes)" aria-describedby="zipcode-help zipcode-error" />
         <small id="zipcode-help" class="muted">Separate zipcodes with commas. Letters, numbers, spaces and hyphens are supported. Duplicate entries are removed when saved.</small>
         <p v-if="fieldErrors.zipcodes" id="zipcode-error" class="field-error" role="alert">{{ fieldErrors.zipcodes[0] }}</p>
         <p v-if="saveError" class="field-error" role="alert">{{ saveError }}</p>
