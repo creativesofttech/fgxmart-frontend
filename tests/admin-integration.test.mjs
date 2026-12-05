@@ -62,6 +62,7 @@ const zipcodeCountries = [{ id: 1, name: 'India', code: 'IN' }, { id: 2, name: '
 const countryFixtures = ['Australia', 'Bangladesh', 'Brazil', 'Canada', 'China', 'Egypt', 'France', 'Germany', 'India', 'Indonesia', 'Japan', 'Nigeria', 'Pakistan', 'Russia', 'Saudi Arabia', 'South Africa', 'Turkey', 'United Arab Emirates', 'United Kingdom', 'United States'].map((name, index) => ({ id: index + 1, name, status: name !== 'China' }))
 let base, upstream, app, output = '', sessionCookie, browser
 let zipcodeLookupFailure = false
+let locationSyncFixture = null, locationSyncRequests = 0, locationSyncFailure = false
 const newTestContext = async (options = {}, savedLocation = true) => {
   const context = await browser.newContext(options)
   if (savedLocation) await context.addInitScript(() => {
@@ -101,6 +102,15 @@ before(async () => {
       const token = req.headers.authorization?.replace('Bearer ', '')
       if (!tokens.has(token)) return send(401, { message: 'Unauthenticated.' })
       if (url.pathname.endsWith('/user')) return send(200, { data: { id: 1, name: 'Fixture Admin', email: 'admin@example.test', roles: token === 'integration-admin' ? ['super-admin'] : ['viewer'], permissions: token === 'restricted-admin' ? ['products.index'] : token === 'legal-viewer-admin' ? ['legal-pages.index'] : [] } })
+      if (/\/admin\/(countries|zipcodes)\/sync$/.test(url.pathname)) {
+        if (req.method === 'POST') {
+          locationSyncRequests++
+          if (locationSyncFailure) return send(503, { message: 'Unable to queue the update. Please retry.' })
+          locationSyncFixture = { id: 100, status: 'queued', message: 'Waiting for the background scheduler.', percent: 0, countries_total: 0, countries_processed: 0, zipcodes_processed: 0, estimated_remaining_seconds: 440, delayed: false }
+          return send(202, { data: locationSyncFixture })
+        }
+        return send(200, { data: locationSyncFixture })
+      }
       if (url.pathname === '/api/v1/admin/brands/reorder' && req.method === 'PUT') {
         if (brandOrderFailure) return send(500,{message:'Unable to save the order. Please try again.'})
         const {brand_ids}=JSON.parse(raw)
@@ -1034,6 +1044,57 @@ test('Logistics directory is read only and shows individual zipcode areas', { ti
     assert.equal(await page.getByRole('button', {name:'Create Country',exact:false}).count(), 0)
     assert.deepEqual(errors, [])
   } finally { zipcodeFixtures = previous; await context.close() }
+})
+
+test('manual location updates show queued and running progress across reloads then a success alert', { timeout: 120_000 }, async () => {
+  locationSyncFixture = null; locationSyncRequests = 0; locationSyncFailure = false
+  const context = await newTestContext({ viewport: { width:1440, height:1000 }, reducedMotion:'reduce' })
+  const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message))
+  try {
+    await page.goto(`${base}/admin-access`, { waitUntil:'networkidle' })
+    await page.getByLabel('Email address', { exact:true }).fill('admin@example.test')
+    await page.getByLabel('Password', { exact:true }).fill('fixture-password')
+    await page.getByRole('button', { name:'Login to dashboard', exact:true }).click()
+    await page.waitForURL('**/admin/dashboard')
+    await page.goto(`${base}/admin/countries`, { waitUntil:'networkidle' })
+    locationSyncFailure = true
+    await page.getByRole('button', { name:'Update Countries', exact:true }).click()
+    await page.getByRole('alert').waitFor()
+    locationSyncFailure = false
+    await page.getByRole('button', { name:'Update Countries', exact:true }).click()
+    await page.getByRole('status').filter({hasText:'Update queued'}).waitFor()
+    assert.equal(await page.getByRole('button', {name:'Updating…',exact:true}).isDisabled(), true)
+    assert.equal(locationSyncRequests, 2)
+    await page.reload({waitUntil:'networkidle'})
+    await page.getByText('Update queued', {exact:true}).waitFor()
+    locationSyncFixture = { ...locationSyncFixture, status:'running', message:'Updating zipcodes for Australia.', percent:42, countries_total:232, countries_processed:80, zipcodes_processed:9438, estimated_remaining_seconds:240 }
+    await page.getByText('Updating zipcodes for Australia.', {exact:true}).waitFor()
+    await page.getByText('42%', {exact:true}).waitFor()
+    await page.getByText('Estimated time remaining: about 4 minutes. This estimate may change.', {exact:true}).waitFor()
+    await page.setViewportSize({width:390,height:844})
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    await page.screenshot({path:'test-artifacts/location-sync-progress-mobile.png',fullPage:true})
+    locationSyncFixture = { ...locationSyncFixture, status:'succeeded', message:'Countries and zipcodes updated successfully.', percent:100, countries_processed:232, zipcodes_processed:14986, estimated_remaining_seconds:null }
+    await page.getByRole('alert').filter({hasText:'Update completed successfully'}).waitFor()
+    await page.getByText('232 countries and 14,986 zipcode areas synchronized.', {exact:true}).waitFor()
+    assert.equal(await page.getByRole('button', {name:'Update Countries',exact:true}).isEnabled(), true)
+    await page.getByRole('button', {name:'Update Countries',exact:true}).click()
+    await page.getByText('Update queued', {exact:true}).waitFor()
+    locationSyncFixture = { ...locationSyncFixture, status:'failed', message:'Update failed. Existing records were retained.', estimated_remaining_seconds:null }
+    await page.getByRole('alert').filter({hasText:'Update could not be completed'}).waitFor()
+    assert.equal(await page.getByRole('button', {name:'Update Countries',exact:true}).isEnabled(), true)
+    assert.deepEqual(errors, [])
+  } finally { locationSyncFixture = null; locationSyncFailure = false; await context.close() }
+})
+
+test('directory viewers without sync permission cannot see the update action', { timeout:120_000 }, async () => {
+  const context = await newTestContext()
+  await context.addCookies([{ name:'fgx_admin_session', value:'restricted-admin', url:base, httpOnly:true, secure:true, sameSite:'Strict' }])
+  const page = await context.newPage()
+  try {
+    await page.goto(`${base}/admin/countries`, { waitUntil:'networkidle' })
+    assert.equal(await page.getByRole('button', {name:'Update Countries',exact:true}).count(), 0)
+  } finally { await context.close() }
 })
 
 test('homepage switches persist on create and edit and collections use real product images with fallbacks', {timeout:120_000}, async () => {
