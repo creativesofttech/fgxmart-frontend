@@ -30,7 +30,9 @@
     <div class="tw:card content-card">
       <DataTable
         :columns="columns"
-        :data="faqs"
+        :data="faqRows"
+        :pagination="faqPagination"
+        @page-change="setFaqPage"
         :loading="loading"
         :actions="true"
       >
@@ -137,6 +139,7 @@ import { HelpCircle, CheckCircle, Edit2, Trash2, Plus } from 'lucide-vue-next'
 import { useAdminToast } from '~/composables/useAdminToast'
 const { success, error: toastError } = useAdminToast()
 const faqs = ref([])
+const { rows: faqRows, pagination: faqPagination, setPage: setFaqPage } = useTablePagination(faqs)
 const loading = ref(true)
 // Modal State
 const showModal = ref(false)

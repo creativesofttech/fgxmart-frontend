@@ -37,7 +37,7 @@
         </div>
       </div>
       <!-- Table -->
-      <div class="table-container shadow-2xl tw:rounded-2xl tw:overflow-hidden">
+      <div class="table-container" role="region" aria-label="Order table data" tabindex="0">
         <table class="data-table tw:table">
           <thead>
             <tr>
@@ -65,7 +65,7 @@
                 </div>
               </td>
             </tr>
-            <tr v-for="order in filteredOrders" :key="order.id" class="table-row">
+            <tr v-for="order in orderRows" :key="order.id" class="table-row">
               <td @click="viewOrder(order)" class="cursor-pointer">
                 <div class="order-ref">
                   <span class="order-num">{{ order.order_number }}</span>
@@ -111,6 +111,7 @@
           </tbody>
         </table>
       </div>
+      <TablePagination :pagination="orderPagination" :loading="loading" @page-change="setOrderPage" />
     </div>
     <!-- Quick Edit Status Modal -->
     <Modal v-model="showEditModal" title="Update Order Status" width="560px" :close-disabled="updating"><!-- Order Status --><div class="form-group tw:mb-4">
@@ -142,6 +143,7 @@
 </template>
 <script setup>
 import Modal from '~/components/admin/ui/Modal.vue'
+import TablePagination from '~/components/admin/ui/TablePagination.vue'
 definePageMeta({ layout: "admin" })
 import { ref, computed, onMounted } from 'vue'
 import {
@@ -248,6 +250,8 @@ const filteredOrders = computed(() => {
     return matchesSearch && matchesStatus
   })
 })
+const { rows: orderRows, pagination: orderPagination, setPage: setOrderPage } = useTablePagination(filteredOrders)
+watch([search, statusFilter], () => setOrderPage(1))
 const formatDate = (dateString) => {
   if (!dateString) return '---'
   return new Date(dateString).toLocaleDateString('en-US', {
@@ -369,6 +373,9 @@ onMounted(() => {
   /* Premium Custom Select Design */
 }
 .orders-page .table-container {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
 }
 .orders-page .table-container .data-table {
   width: 100%;

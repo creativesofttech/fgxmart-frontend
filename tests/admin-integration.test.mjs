@@ -63,6 +63,7 @@ const countryFixtures = ['Australia', 'Bangladesh', 'Brazil', 'Canada', 'China',
 let base, upstream, app, output = '', sessionCookie, browser
 let zipcodeLookupFailure = false
 let locationSyncFixture = null, locationSyncRequests = 0, locationSyncFailure = false
+let tablePaginationFixture = null
 const newTestContext = async (options = {}, savedLocation = true) => {
   const context = await browser.newContext(options)
   if (savedLocation) await context.addInitScript(() => {
@@ -110,6 +111,18 @@ before(async () => {
           return send(202, { data: locationSyncFixture })
         }
         return send(200, { data: locationSyncFixture })
+      }
+      if (req.method === 'GET' && tablePaginationFixture && url.pathname === `/api/v1/admin/${tablePaginationFixture.resource}`) {
+        const local = ['orders', 'faqs', 'pages'].includes(tablePaginationFixture.resource)
+        const page = Number(url.searchParams.get('page') || 1), total = local ? 58 : 179832, perPage = 25
+        const from = (page - 1) * perPage + 1, to = Math.min(page * perPage, total)
+        const data = Array.from({length: local ? total : to - from + 1}, (_, index) => ({
+          ...product, id: local ? index + 1 : from + index, name:`Directory item ${index + 1}`, title:`Item ${index + 1}`, slug:`item-${index + 1}`,
+          code:'AU', logistics_country_id:index + 1, country_id:1, country:{id:1,name:'Australia',code:'AU',status:true}, zipcode:'00123', area:'North Sydney', is_active:true, is_metro:true,
+          values:[], permissions:[], children:[], parent_id:null, sort_order:index + 1, description:'Description', position:'header',
+          order_number:`FGX-${String(index + 1).padStart(4,'0')}`, items:[], user:{name:'Fixture Customer',email:'customer@example.test'}, shipping_address:{name:'Fixture Customer'}, total_amount:10, payment_status:'unpaid', created_at:'2026-12-05T10:00:00Z',
+        }))
+        return send(200,{status:'success',data,countries:zipcodeCountries,total,current_page:page,last_page:Math.ceil(total/perPage),from,to,synced_at:null})
       }
       if (url.pathname === '/api/v1/admin/brands/reorder' && req.method === 'PUT') {
         if (brandOrderFailure) return send(500,{message:'Unable to save the order. Please try again.'})
@@ -1095,6 +1108,59 @@ test('directory viewers without sync permission cannot see the update action', {
     await page.goto(`${base}/admin/countries`, { waitUntil:'networkidle' })
     assert.equal(await page.getByRole('button', {name:'Update Countries',exact:true}).count(), 0)
   } finally { await context.close() }
+})
+
+test('all admin table lists keep pagination compact and reachable with thousands of pages on desktop and mobile', { timeout:180_000 }, async () => {
+  const context = await newTestContext({viewport:{width:1440,height:1000},reducedMotion:'reduce'})
+  const page = await context.newPage(); const errors=[]; page.on('pageerror', error=>errors.push(error.message))
+  try {
+    await page.goto(`${base}/admin-access`, {waitUntil:'networkidle'})
+    await page.getByLabel('Email address',{exact:true}).fill('admin@example.test')
+    await page.getByLabel('Password',{exact:true}).fill('fixture-password')
+    await page.getByRole('button',{name:'Login to dashboard',exact:true}).click()
+    await page.waitForURL('**/admin/dashboard')
+    for (const resource of ['products','categories','brands','attributes','countries','zipcodes','roles','permissions','orders','faqs','pages']) {
+      const local = ['orders','faqs','pages'].includes(resource), last = local ? 3 : 7194
+      tablePaginationFixture = {resource}
+      await page.setViewportSize({width:1440,height:1000})
+      await page.goto(`${base}/admin/${resource}`, {waitUntil:'networkidle'})
+      const pagination = page.getByRole('navigation',{name:'Table pagination',exact:true})
+      await pagination.getByText(local ? 'Showing 1–25 of 58 entries' : 'Showing 1–25 of 179,832 entries',{exact:true}).waitFor()
+      assert.ok(await pagination.locator('.page-numbers button').count() <= 7, resource)
+      assert.equal(await pagination.getByRole('button',{name:'Go to previous page',exact:true}).isDisabled(),true)
+      await pagination.getByRole('button',{name:'Go to next page',exact:true}).click()
+      await pagination.locator('[aria-current="page"]').filter({hasText:'2'}).waitFor()
+      if (!local) {
+        for (const nextPage of [3,4]) {
+          await pagination.getByRole('button',{name:'Go to next page',exact:true}).click()
+          await page.waitForFunction(value=>document.querySelector('.table-pagination [aria-current="page"]')?.getAttribute('aria-label')===`Go to page ${value}`,nextPage)
+        }
+        assert.equal(await pagination.locator('.page-ellipsis').count(),2,resource)
+      }
+      await pagination.getByRole('button',{name:`Go to page ${last}`,exact:true}).click()
+      await pagination.getByRole('button',{name:'Go to next page',exact:true}).waitFor()
+      await page.waitForFunction(() => document.querySelector('.table-pagination .direction-page[aria-label="Go to next page"]')?.disabled)
+      const expected = local ? 'Showing 51–58 of 58 entries' : 'Showing 179,826–179,832 of 179,832 entries'
+      await pagination.getByText(expected,{exact:true}).waitFor()
+      assert.ok(await pagination.locator('.page-numbers button').count() <= 7,resource)
+      if (resource === 'zipcodes') await page.screenshot({path:'test-artifacts/pagination-zipcodes-desktop.png',fullPage:true})
+      for (const width of [390,320]) {
+        await page.setViewportSize({width,height:844})
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false,`${resource} at ${width}`)
+        assert.ok(await pagination.evaluate(element=>element.scrollWidth<=element.clientWidth),`${resource} footer at ${width}`)
+        const first = pagination.getByRole('button',{name:'Go to first page',exact:true})
+        assert.ok(await first.isVisible())
+        assert.ok(await pagination.getByRole('button',{name:'Go to last page',exact:true}).isVisible())
+      }
+      if (resource === 'zipcodes') await page.screenshot({path:'test-artifacts/pagination-zipcodes-mobile.png',fullPage:true})
+      await pagination.getByRole('button',{name:'Go to first page',exact:true}).click()
+      await pagination.getByText(local ? 'Showing 1–25 of 58 entries' : 'Showing 1–25 of 179,832 entries',{exact:true}).waitFor()
+      const next = pagination.getByRole('button',{name:'Go to next page',exact:true})
+      await next.focus(); await page.keyboard.press('Enter')
+      await pagination.getByText(local ? 'Showing 26–50 of 58 entries' : 'Showing 26–50 of 179,832 entries',{exact:true}).waitFor()
+    }
+    assert.deepEqual(errors,[])
+  } finally { tablePaginationFixture=null; await context.close() }
 })
 
 test('homepage switches persist on create and edit and collections use real product images with fallbacks', {timeout:120_000}, async () => {

@@ -31,11 +31,10 @@
   .switch { width: auto !important; height: auto !important; }
   .switch input { opacity: 1 !important; width: 22px !important; height: 22px !important; position: static !important; }
   .switch .slider { display: none; }
-  .data-table-container { overflow-x: auto; }
+  .data-table-container { min-width: 0; overflow: hidden; }
   .data-table { min-width: 640px; }
   .data-table th { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; background: var(--color-base-200); }
   .data-table :is(th, td) { padding: 15px 18px; border-bottom: 1px solid var(--color-base-300); }
-  .page-btn.active { background: var(--color-primary); color: white; }
   .form-group label { color: var(--color-base-content); }
   .tw\:badge { height: auto; min-height: 24px; padding: 3px 9px; font-size: 11px; }
   @media(max-width:760px) {
@@ -43,8 +42,6 @@
     .main-content, .main-content.collapsed { margin-left: 0; width: 100%; }
     .page-content { padding: 18px 14px; }
     .page-header .title { font-size: 22px; }
-    .pagination-container { flex-wrap: wrap; gap: 12px; }
-    .pagination-controls { flex-wrap: wrap; }
     .row, .form-row { flex-wrap: wrap; }
     .toast-container { max-width: calc(100vw - 24px); right: 12px; }
   }

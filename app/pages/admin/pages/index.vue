@@ -31,7 +31,9 @@
       <div class="tw:card content-card">
         <DataTable
           :columns="columns"
-          :data="pages"
+          :data="pageRows"
+          :pagination="pagePagination"
+          @page-change="setContentPage"
           :loading="loading"
           :actions="true"
         >
@@ -78,6 +80,7 @@ import { FileText, CheckCircle, Edit2, Trash2, Plus } from 'lucide-vue-next'
 import { useAdminToast } from '~/composables/useAdminToast'
 const { success, error: toastError } = useAdminToast()
 const pages = ref([])
+const { rows: pageRows, pagination: pagePagination, setPage: setContentPage } = useTablePagination(pages)
 const loading = ref(true)
 const columns = [
   { key: 'title', label: 'Page Title', width: '25%' },
