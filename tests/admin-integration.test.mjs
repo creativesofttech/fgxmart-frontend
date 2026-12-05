@@ -152,7 +152,10 @@ before(async () => {
       const country = countryFixtures.find(country => country.id === countryId && country.status)
       if (!country) return send(404, {message:'Not found'})
       const saved = zipcodeFixtures.find(row => row.country_id === countryId)?.zipcodes || ''
-      return send(200, {data:saved.split(',').map(code=>code.trim()).filter(Boolean)})
+      const q = (url.searchParams.get('q') || '').toLowerCase(), exact = url.searchParams.get('zipcode')
+      const codes = saved.split(',').map(code=>code.trim()).filter(code=>code && (!q || code.toLowerCase().includes(q)) && (!exact || code === exact))
+      const page = Number(url.searchParams.get('page') || 1), perPage = 50
+      return send(200, {data:codes.slice((page-1)*perPage,page*perPage),meta:{current_page:page,last_page:Math.max(1,Math.ceil(codes.length/perPage)),total:codes.length}})
     }
     if (url.pathname === '/api/v1/search/suggestions') {
       const q=url.searchParams.get('q')||''
@@ -785,7 +788,7 @@ test('shared admin dialogs keep focused fields and footer actions inside their p
   await page.waitForURL('**/admin/dashboard')
   const cases = [
     ['brands', 'Create Brand'], ['categories', 'Create Category'], ['attributes', 'Create Attribute'],
-    ['countries', 'Create Country'], ['permissions', 'Create Permission'], ['faqs', 'Add New FAQ'],
+    ['permissions', 'Create Permission'], ['faqs', 'Add New FAQ'],
   ]
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 700 : 1000 })
@@ -1004,48 +1007,33 @@ test('product forms use dependent categories, preserve HSN codes and left-align 
   assert.deepEqual(errors, [])
 })
 
-test('zipcode management appears below Countries and supports country selection, validation, edit and delete', { timeout: 120_000 }, async () => {
+test('Logistics directory is read only and shows individual zipcode areas', { timeout: 120_000 }, async () => {
+  const previous = zipcodeFixtures
+  zipcodeFixtures = [{ id: 1, country_id: 1, zipcode: '00123', area: 'North', is_metro: true, is_active: true, country: { ...zipcodeCountries[0], status: true } }]
   const context = await newTestContext({ viewport: { width:1440, height:1000 }, reducedMotion:'reduce' })
   const page = await context.newPage(); const errors=[]; page.on('pageerror', error=>errors.push(error.message))
-  await page.goto(`${base}/admin-access`, { waitUntil:'networkidle' })
-  await page.getByLabel('Email address', { exact:true }).fill('admin@example.test')
-  await page.getByLabel('Password', { exact:true }).fill('fixture-password')
-  await page.getByRole('button', { name:'Login to dashboard', exact:true }).click()
-  await page.waitForURL('**/admin/dashboard')
-  await page.getByRole('button', { name:'Core Settings', exact:true }).click()
-  const coreLinks = await page.locator('.submenu a').allTextContents()
-  assert.equal(coreLinks.indexOf('Zipcodes'), coreLinks.indexOf('Countries') + 1)
-  await page.getByRole('link', { name:'Zipcodes', exact:true }).click()
-  await page.getByRole('heading', { name:'Zipcodes', exact:true, level:1 }).waitFor()
-  await page.getByRole('button', { name:'Add Zipcodes', exact:false }).click()
-  const dialog=page.getByRole('dialog', { name:'Add Zipcodes', exact:true })
-  await dialog.getByRole('combobox', { name:'Country', exact:true }).click()
-  await page.getByRole('option', { name:'India (IN)', exact:true }).click()
-  await dialog.getByLabel('Zipcodes', { exact:false }).fill('invalid!')
-  await dialog.getByRole('button', { name:'Save Zipcodes', exact:true }).click()
-  await dialog.getByText('Use letters, digits, spaces and hyphens only.', { exact: true }).waitFor()
-  await dialog.getByLabel('Zipcodes', { exact:false }).fill('00123, 560001, 00123')
-  await dialog.getByRole('button', { name:'Save Zipcodes', exact:true }).click()
-  await dialog.waitFor({state:'hidden'})
-  await page.getByText('00123, 560001', { exact:true }).waitFor()
-  await page.getByRole('button', { name:'Edit zipcodes for India', exact:true }).click()
-  const edit=page.getByRole('dialog', { name:'Edit Zipcodes', exact:true })
-  assert.equal(await edit.getByLabel('Zipcodes', { exact:false }).inputValue(), '00123, 560001')
-  await page.setViewportSize({width:390,height:844})
-  await edit.getByRole('combobox', { name:'Country', exact:true }).click()
-  assert.ok(await page.locator('.select-popover').evaluate(element => {const bounds=element.getBoundingClientRect();return bounds.left>=0&&bounds.right<=innerWidth&&bounds.bottom<=innerHeight}))
-  await page.keyboard.press('Escape')
-  await edit.getByLabel('Zipcodes', { exact:false }).fill('00001, 00002')
-  await page.screenshot({path:'test-artifacts/zipcodes-mobile.png',fullPage:true})
-  await edit.getByRole('button', { name:'Save Zipcodes', exact:true }).click()
-  await edit.waitFor({state:'hidden'})
-  await page.getByText('00001, 00002', { exact:true }).waitFor()
-  await page.getByRole('button', { name:'Delete zipcodes for India', exact:true }).click()
-  await page.getByRole('dialog', { name:'Delete Zipcodes', exact:true }).getByRole('button', {name:'Delete',exact:true}).click()
-  await page.getByRole('dialog', { name:'Delete Zipcodes', exact:true }).waitFor({state:'hidden'})
-  assert.equal(zipcodeFixtures.length,0)
-  assert.deepEqual(errors,[])
-  await context.close()
+  try {
+    await page.goto(`${base}/admin-access`, { waitUntil:'networkidle' })
+    await page.getByLabel('Email address', { exact:true }).fill('admin@example.test')
+    await page.getByLabel('Password', { exact:true }).fill('fixture-password')
+    await page.getByRole('button', { name:'Login to dashboard', exact:true }).click()
+    await page.waitForURL('**/admin/dashboard')
+    await page.getByRole('button', { name:'Core Settings', exact:true }).click()
+    const coreLinks = await page.locator('.submenu a').allTextContents()
+    assert.equal(coreLinks.indexOf('Zipcodes'), coreLinks.indexOf('Countries') + 1)
+    await page.getByRole('link', { name:'Zipcodes', exact:true }).click()
+    await page.getByText('North', { exact:true }).waitFor()
+    assert.equal(await page.getByRole('button', { name:'Add Zipcodes', exact:false }).count(), 0)
+    assert.equal(await page.getByRole('button', { name:/Edit zipcodes|Delete zipcodes/ }).count(), 0)
+    await page.getByText('Managed in FGX Logistics.', { exact:false }).waitFor()
+    await page.getByRole('searchbox', { name:'Search zipcode or area' }).fill('North')
+    await page.waitForResponse(response => response.url().includes('/api/admin/zipcodes?') && response.url().includes('q=North'))
+    await page.setViewportSize({width:390,height:844})
+    await page.screenshot({path:'test-artifacts/zipcodes-mobile.png',fullPage:true})
+    await page.goto(`${base}/admin/countries`, { waitUntil:'networkidle' })
+    assert.equal(await page.getByRole('button', {name:'Create Country',exact:false}).count(), 0)
+    assert.deepEqual(errors, [])
+  } finally { zipcodeFixtures = previous; await context.close() }
 })
 
 test('homepage switches persist on create and edit and collections use real product images with fallbacks', {timeout:120_000}, async () => {
@@ -1260,6 +1248,7 @@ test('first-time visitors choose country then configured zipcode, and saved choi
     await zipDialog.getByRole('button',{name:'00123',exact:true}).waitFor()
     assert.equal(await stored(),null,'A country with configured zipcodes is not saved until a zipcode is selected')
     await zipDialog.getByRole('searchbox',{name:'Search zipcodes',exact:true}).fill('001')
+    await zipDialog.getByRole('button',{name:'A1A 1A1',exact:true}).waitFor({state:'hidden'})
     assert.equal(await zipDialog.locator('.zipcode-list button').count(),1)
     await zipDialog.getByRole('button',{name:'00123',exact:true}).click();await zipDialog.waitFor({state:'hidden'})
     assert.deepEqual(await stored(),{id:2,name:'Bangladesh',zipcode:'00123'})
@@ -1295,6 +1284,28 @@ test('first-time visitors choose country then configured zipcode, and saved choi
     assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual(errors,[])
   } finally {zipcodeFixtures=previous;zipcodeLookupFailure=false;await context.close()}
+})
+
+test('postcode selection loads further pages and restores an exact code beyond the first page', { timeout: 120_000 }, async () => {
+  const previous = zipcodeFixtures
+  zipcodeFixtures = [{ id: 1, country_id: 2, zipcodes: Array.from({length: 65}, (_, index) => String(index + 1).padStart(5, '0')).join(', ') }]
+  const context = await newTestContext({ viewport: { width:1440, height:1000 }, reducedMotion: 'reduce' }, false)
+  await context.addInitScript(() => localStorage.setItem('fgx-country', JSON.stringify({ id:2, name:'Bangladesh', zipcode:'00060' })))
+  const page = await context.newPage()
+  try {
+    await page.goto(`${base}/`, { waitUntil:'networkidle' })
+    assert.equal(await page.locator('dialog[open]').count(), 0)
+    assert.match(await page.locator('.location-trigger strong').innerText(), /00060/)
+    await page.locator('.location-trigger').click()
+    await page.getByRole('button', { name:'Bangladesh', exact:true }).click()
+    const dialog = page.getByRole('dialog', { name:'Choose your zipcode', exact:true })
+    await dialog.getByRole('button', { name:'Load more zipcodes', exact:true }).click()
+    await dialog.getByRole('button', { name:'00060', exact:true }).waitFor()
+    await dialog.getByRole('searchbox', { name:'Search zipcodes', exact:true }).fill('00064')
+    await dialog.getByRole('button', { name:'00001', exact:true }).waitFor({state:'hidden'})
+    await dialog.getByRole('button', { name:'00064', exact:true }).click()
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('fgx-country')).zipcode), '00064')
+  } finally { zipcodeFixtures = previous; await context.close() }
 })
 
 test('customer location keeps browser selection without addresses and prefers the default saved address', {timeout:120_000}, async () => {

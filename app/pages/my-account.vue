@@ -373,7 +373,11 @@
                     </v-card-title>
                     
                     <v-form ref="addressFormRef" @submit.prevent="saveAddress">
+                      <p v-if="addressError" role="alert" class="text-error">{{ addressError }}</p>
                       <v-row>
+                        <v-col cols="12">
+                          <AppSelect ref="addressCountrySelect" v-model="addressForm.country_id" :options="addressCountries" label="Country" placeholder="Select country" required :allow-empty="false" />
+                        </v-col>
                         <v-col cols="12" md="6">
                           <v-text-field
                             v-model="addressForm.name"
@@ -677,6 +681,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import { fetchActiveCountries } from '~/utils/countries'
 import { useAuthStore } from '~/stores/auth'
 import { useWishlistStore } from '~/stores/wishlist'
 import { useAddressStore } from '~/stores/address'
@@ -767,7 +772,9 @@ const fetchStats = async () => {
 const addressDialog = ref(false)
 const editingAddressId = ref(null)
 const addressFormRef = ref(null)
+const addressCountrySelect = ref(null), addressCountries = ref([]), addressError = ref('')
 const addressForm = ref({
+  country_id: null,
   name: '',
   phone_number: '',
   type: 'Home',
@@ -850,8 +857,10 @@ const confirmDeleteAccount = async () => {
 }
 
 const openAddAddress = () => {
+  addressError.value = ''
   editingAddressId.value = null
   addressForm.value = {
+    country_id: addressCountries.value[0]?.id || null,
     name: auth.user?.name || '',
     phone_number: '',
     type: 'Home',
@@ -866,14 +875,17 @@ const openAddAddress = () => {
 }
 
 const openEditAddress = (address) => {
+  addressError.value = ''
   editingAddressId.value = address.id
   addressForm.value = { ...address }
   addressDialog.value = true
 }
 
 const saveAddress = async () => {
+  addressError.value = ''
+  const countryValid = addressCountrySelect.value?.validate() ?? false
   const { valid } = await addressFormRef.value.validate()
-  if (!valid) return
+  if (!valid || !countryValid) return
 
   try {
     if (editingAddressId.value) {
@@ -883,6 +895,7 @@ const saveAddress = async () => {
     }
     addressDialog.value = false
   } catch (err) {
+    addressError.value = Object.values(err.data?.errors || {}).flat()[0] || err.data?.message || 'Unable to save the address. Please retry.'
     console.error('Error saving address:', err)
   }
 }
@@ -931,6 +944,8 @@ const getStatusColor = (status) => {
 }
 
 onMounted(async () => {
+  try { addressCountries.value = await fetchActiveCountries(config.public.apiBase) }
+  catch { addressError.value = 'Unable to load countries. Please refresh to retry.' }
   await Promise.all([
     fetchStats(),
     wishlistStore.fetchWishlist(),

@@ -580,7 +580,7 @@ const placeOrder = async () => {
         }
     } catch (err) {
         console.error('Error placing order:', err)
-        alert('Failed to place order. Please try again.')
+        alert(Object.values(err.data?.errors || {}).flat()[0] || err.data?.message || 'Failed to place order. Please try again.')
     } finally {
         placingOrder.value = false
     }

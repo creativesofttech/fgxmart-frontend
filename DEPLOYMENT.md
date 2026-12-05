@@ -1,5 +1,7 @@
 # Storefront and admin deployment
 
+Country and zipcode directories are now synchronized by the Laravel backend from FGX Logistics. Configure the backend-only integration credentials, run its migrations and `php artisan logistics:sync-locations`, and enable Laravel's scheduler. See `../fgxmart-backend/docs-logistics-locations.md` for the API contract, refresh behavior, archived legacy data, and rollout instructions. No Logistics credentials belong in frontend environment variables.
+
 `fgxmart-frontend` is the single Nuxt application for both the storefront and administration.
 
 | URL | Purpose |

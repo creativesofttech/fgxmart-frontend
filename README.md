@@ -17,6 +17,8 @@ npm run dev
 
 Start Laravel separately. Use an administrator account for admin access; customer credentials cannot access administration.
 
+For the local Logistics integration, run FGX Logistics at `http://localhost:8000`, FGXmart Laravel with `php artisan serve --port=8001`, and this frontend at `http://localhost:3000`. Set both `NUXT_PUBLIC_API_BASE=http://localhost:8001/api/v1` and `NUXT_API_BASE=http://127.0.0.1:8001/api/v1` in the frontend environment. Run `php artisan schedule:work` in the FGXmart backend to keep countries and zipcodes synchronized. See [the integration guide](../fgxmart-backend/docs-logistics-locations.md) for backend credentials and the initial import.
+
 ## Production
 
 ```sh

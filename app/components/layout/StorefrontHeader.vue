@@ -75,6 +75,7 @@
           <ul v-else class="country-list zipcode-list">
             <li v-for="zipcode in filteredZipcodes" :key="zipcode"><button type="button" :aria-pressed="selectedCountry?.id === pendingCountry?.id && selectedCountry?.zipcode === zipcode" @click="completeLocation(pendingCountry, zipcode)"><span>{{ zipcode }}</span><Check v-if="selectedCountry?.id === pendingCountry?.id && selectedCountry?.zipcode === zipcode" :size="17" aria-hidden="true" /></button></li>
             <li v-if="!filteredZipcodes.length" class="location-status">No zipcodes found.</li>
+            <li v-if="zipcodePage < zipcodeLastPage"><button type="button" @click="loadZipcodePage(zipcodePage + 1)">Load more zipcodes</button></li>
           </ul>
         </template>
       </div>
@@ -108,7 +109,9 @@ const pendingCountry = ref(null)
 const zipcodes = ref([]), zipcodeSearch = ref(''), zipcodesLoading = ref(false), zipcodesError = ref(false)
 const zipcodeSearchInput = ref(null)
 const locationLabel = computed(() => selectedCountry.value ? selectedCountry.value.name + (selectedCountry.value.zipcode ? ' · ' + selectedCountry.value.zipcode : '') : 'Choose location')
-const filteredZipcodes = computed(() => zipcodes.value.filter(code => code.toLowerCase().includes(zipcodeSearch.value.trim().toLowerCase())))
+const filteredZipcodes = computed(() => zipcodes.value)
+const zipcodePage = ref(1), zipcodeLastPage = ref(1)
+let zipcodeRequestVersion = 0, zipcodeSearchTimer
 let selectionVersion = 0
 
 const [categories, { data: pagesResponse }] = await Promise.all([
@@ -137,8 +140,9 @@ const loadCountries = async () => {
   } catch { countriesError.value = true }
   finally { countriesLoading.value = false }
 }
-const closeLocation = () => { selectionVersion++; zipcodesLoading.value = false; locationDialog.value?.close() }
+const closeLocation = () => { selectionVersion++; zipcodeRequestVersion++; clearTimeout(zipcodeSearchTimer); zipcodesLoading.value = false; locationDialog.value?.close() }
 const showCountries = () => {
+  ++zipcodeRequestVersion; clearTimeout(zipcodeSearchTimer)
   selectionVersion++; locationStep.value = 'country'; countrySearch.value = ''; zipcodeSearch.value = ''; zipcodesError.value = false; zipcodesLoading.value = false
 }
 const openLocation = () => {
@@ -154,18 +158,39 @@ const completeLocation = (country, zipcode = null) => {
   }
   closeLocation()
 }
-const countryZipcodes = async country => {
-  const response = await $fetch(config.public.apiBase + '/countries/' + encodeURIComponent(country.id) + '/zipcodes')
-  return [...new Set((response.data || []).filter(code => typeof code === 'string' && code.trim()).map(code => code.trim()))]
+const countryZipcodes = async (country, query = {}) => {
+  const response = await $fetch(config.public.apiBase + '/countries/' + encodeURIComponent(country.id) + '/zipcodes', { query })
+  return { codes: [...new Set((response.data || []).filter(code => typeof code === 'string' && code.trim()).map(code => code.trim()))], meta: response.meta || { current_page: 1, last_page: 1 } }
 }
+const loadZipcodePage = async (page = 1) => {
+  if (!pendingCountry.value) return
+  const version = ++zipcodeRequestVersion, country = pendingCountry.value
+  zipcodesLoading.value = true; zipcodesError.value = false
+  try {
+    const { codes, meta } = await countryZipcodes(country, { q: zipcodeSearch.value.trim(), page })
+    if (version !== zipcodeRequestVersion) return
+    zipcodes.value = page === 1 ? codes : [...new Set([...zipcodes.value, ...codes])]
+    zipcodePage.value = meta.current_page; zipcodeLastPage.value = meta.last_page
+  } catch { if (version === zipcodeRequestVersion) zipcodesError.value = true }
+  finally { if (version === zipcodeRequestVersion) zipcodesLoading.value = false }
+}
+watch(zipcodeSearch, () => {
+  clearTimeout(zipcodeSearchTimer)
+  if (locationStep.value !== 'zipcode') return
+  ++zipcodeRequestVersion
+  zipcodeSearchTimer = setTimeout(() => loadZipcodePage(1), 250)
+})
+onBeforeUnmount(() => { ++zipcodeRequestVersion; clearTimeout(zipcodeSearchTimer) })
 const selectCountry = async country => {
   if (!country) return
+  ++zipcodeRequestVersion; clearTimeout(zipcodeSearchTimer)
   const version = ++selectionVersion
   pendingCountry.value = country; zipcodeSearch.value = ''; zipcodes.value = []; zipcodesError.value = false; zipcodesLoading.value = true
   try {
-    const codes = await countryZipcodes(country)
+    const { codes, meta } = await countryZipcodes(country)
     if (version !== selectionVersion) return
     zipcodes.value = codes
+    zipcodePage.value = meta.current_page; zipcodeLastPage.value = meta.last_page
     if (!codes.length) { completeLocation(country); return }
     locationStep.value = 'zipcode'; zipcodesLoading.value = false
     await nextTick()
@@ -203,10 +228,14 @@ const initializeLocation = async () => {
   const country = countries.value.find(country => country.id === stored.id)
   if (!country) { selectedCountry.value = null; try { localStorage.removeItem('fgx-country') } catch {}; openLocation(); return }
   try {
-    const codes = await countryZipcodes(country)
+    const { codes, meta } = await countryZipcodes(country)
     if (version !== selectionVersion) return
-    if (!codes.length || codes.includes(stored.zipcode)) { completeLocation(country, codes.length ? stored.zipcode : null); return }
-    pendingCountry.value = country; zipcodes.value = codes; locationStep.value = 'zipcode'; locationDialog.value?.showModal()
+    if (!codes.length) { completeLocation(country); return }
+    const match = stored.zipcode ? await countryZipcodes(country, { zipcode: stored.zipcode }) : { codes: [] }
+    if (version !== selectionVersion) return
+    if (match.codes.includes(stored.zipcode)) { completeLocation(country, stored.zipcode); return }
+    pendingCountry.value = country; zipcodes.value = codes; zipcodePage.value = meta.current_page; zipcodeLastPage.value = meta.last_page
+    locationStep.value = 'zipcode'; locationDialog.value?.showModal()
   } catch {
     if (version !== selectionVersion) return
     pendingCountry.value = country; locationStep.value = 'country'; zipcodesError.value = true; locationDialog.value?.showModal()
