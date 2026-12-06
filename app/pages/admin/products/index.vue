@@ -48,10 +48,10 @@
         <template #price="{ value, row }">
           <div class="price-info">
             <span class="base-price" :class="{ 'has-discount': row.discount_price }">
-              ${{ value }}
+              ₹{{ value }}
             </span>
             <span v-if="row.discount_price" class="discount-price">
-              ${{ row.discount_price }}
+              ₹{{ row.discount_price }}
             </span>
           </div>
         </template>

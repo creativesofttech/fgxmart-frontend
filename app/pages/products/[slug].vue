@@ -74,7 +74,7 @@
 
             <!-- Price -->
             <div class="d-flex align-baseline mb-4">
-                <span class="text-h4 font-weight-bold text-teal-darken-1 mr-3">${{ currentPrice }}</span>
+                <span class="text-h4 font-weight-bold text-teal-darken-1 mr-3">${{ Number(currentPrice).toFixed(2) }}</span>
                 <span v-if="product.discount_price && !selectedVariationId" class="text-h6 text-grey text-decoration-line-through mr-3">${{ product.base_price }}</span>
                 <span v-if="product.discount_price && !selectedVariationId" class="text-body-1 text-green font-weight-medium">
                     ({{ Math.round(((product.base_price - product.discount_price) / product.base_price) * 100) }}% off)
@@ -303,7 +303,7 @@ const variations = computed(() => {
         // If attribute name is generic like 'Size' or 'Weight', maybe just show value
         name: av.value, 
         fullName: `${av.attribute.name}: ${av.value}`,
-        price: Number(product.value.base_price) + Number(av.pivot.price_adjustment),
+        price: Number(av.pivot.price ?? Number(product.value.base_price) + Number(av.pivot.price_adjustment || 0)),
         stock: av.pivot.stock,
         sku: av.pivot.sku,
         raw: av
@@ -324,7 +324,7 @@ const currentPrice = computed(() => {
         const v = variations.value.find(v => v.id === selectedVariationId.value)
         return v ? v.price : product.value.base_price
     }
-    return product.value.discount_price || product.value.base_price
+    return product.value.discount_price ?? product.value.base_price
 })
 
 const selectedSku = computed(() => {

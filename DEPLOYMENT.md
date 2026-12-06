@@ -1,5 +1,7 @@
 # Storefront and admin deployment
 
+Product price entry is now INR and the storefront uses USD. Deploy the backend currency migration, run `php artisan currency:refresh`, and deploy the matching frontend. Existing product numbers are unchanged and interpreted as INR; review any legacy USD-priced product data before rollout. See `../fgxmart-backend/docs-currency-pricing.md` for quote refresh, rounding and saved-order behavior.
+
 Country and zipcode directories are now synchronized by the Laravel backend from FGX Logistics. Configure the backend-only integration credentials, run its migrations and `php artisan logistics:sync-locations`, and enable Laravel's scheduler. See `../fgxmart-backend/docs-logistics-locations.md` for the API contract, refresh behavior, archived legacy data, and rollout instructions. No Logistics credentials belong in frontend environment variables.
 
 `fgxmart-frontend` is the single Nuxt application for both the storefront and administration.

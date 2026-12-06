@@ -17,7 +17,7 @@
         </nav>
       </div>
       <div class="footer-bottom">
-        <p>© {{ year }} <strong>{{ company.name || 'FGX MART' }}</strong>. All rights reserved.</p>
+          <p>© {{ year }} <strong>{{ company.name || 'FGX MART' }}</strong>. All rights reserved. Prices in USD.</p>
         <ul class="footer-assurances">
           <li><ShieldCheck aria-hidden="true" /> Thoughtfully selected</li>
           <li><FileDown aria-hidden="true" /> Your list, made simple</li>

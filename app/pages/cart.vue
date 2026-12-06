@@ -2,6 +2,9 @@
   <div class="cart-page py-12 bg-grey-lighten-4 min-h-screen">
     <v-container class="custom-container">
       <h1 class="text-h3 font-weight-bold mb-8 text-grey-darken-4">Shopping Cart</h1>
+      <p class="text-body-2 text-grey-darken-1 mb-4">All prices are in USD.</p>
+      <v-alert v-if="cart.pricingLoading" type="info" class="mb-4">Updating your prices…</v-alert>
+      <v-alert v-else-if="cart.hasUnavailablePrices" type="warning" class="mb-4">Some prices could not be updated. <button type="button" @click="cart.refreshPrices()">Retry prices</button></v-alert>
 
       <v-row v-if="!cart.isEmpty">
         <!-- Cart Items List -->
@@ -30,7 +33,7 @@
                           <span v-if="item.options.name">{{ item.options.name }}</span>
                         </div>
                         <div class="text-subtitle-2 font-weight-bold text-teal-darken-1">
-                          ${{ Number(item.product.discount_price || item.product.base_price || 0).toFixed(2) }}
+                          {{ cart.pricesReady ? '$' + cart.unitPrice(item).toFixed(2) : '—' }}
                         </div>
                         <v-btn 
                           variant="text" 
@@ -57,7 +60,7 @@
                   </td>
                   <td class="text-right pr-6">
                     <span class="text-h6 font-weight-bold text-grey-darken-4">
-                      ${{ (Number(item.product.discount_price || item.product.base_price || 0) * item.quantity).toFixed(2) }}
+                      {{ cart.pricesReady ? '$' + (cart.unitPrice(item) * item.quantity).toFixed(2) : '—' }}
                     </span>
                   </td>
                 </tr>
@@ -83,7 +86,7 @@
             <div class="summary-details mb-6">
               <div class="d-flex justify-space-between mb-3 text-body-1">
                 <span class="text-grey-darken-1">Subtotal</span>
-                <span class="font-weight-bold">${{ cart.totalPrice.toFixed(2) }}</span>
+                <span class="font-weight-bold">{{ cart.pricesReady ? '$' + cart.totalPrice.toFixed(2) : '—' }}</span>
               </div>
               <div class="d-flex justify-space-between mb-3 text-body-1">
                 <span class="text-grey-darken-1">Estimated Shipping</span>
@@ -92,7 +95,7 @@
               <v-divider class="my-4"></v-divider>
               <div class="d-flex justify-space-between text-h5 font-weight-black text-grey-darken-4">
                 <span>Total</span>
-                <span class="text-primary">${{ cart.totalPrice.toFixed(2) }}</span>
+                <span class="text-primary">{{ cart.pricesReady ? '$' + cart.totalPrice.toFixed(2) : '—' }}</span>
               </div>
             </div>
 
@@ -103,6 +106,7 @@
               class="rounded-lg text-h6 font-weight-bold text-none mb-4"
               elevation="0"
               @click="handleCheckout"
+              :disabled="!cart.pricesReady"
             >
               Proceed to Checkout
             </v-btn>
@@ -160,6 +164,7 @@ const clearCart = async () => {
 }
 
 const handleCheckout = () => {
+  if (!cart.pricesReady) return
   // Track begin_checkout in GA4
   gtag('event', 'begin_checkout', {
     currency: 'USD',
@@ -167,7 +172,7 @@ const handleCheckout = () => {
     items: cart.items.map(item => ({
       item_id: item.product_id,
       item_name: item.product.name,
-      price: item.product.discount_price || item.product.base_price,
+      price: cart.unitPrice(item),
       quantity: item.quantity
     }))
   })

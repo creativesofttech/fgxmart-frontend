@@ -277,6 +277,7 @@
                       class="mb-8 text-none font-weight-bold"
                       prepend-icon="mdi-file-download-outline"
                       @click="downloadInvoice"
+                      :disabled="!cart.pricesReady"
                     >
                       Download Proforma Invoice
                     </v-btn>
@@ -341,7 +342,7 @@
                       <div class="text-body-2 font-weight-bold text-truncate">{{ item.product.name }} X {{ item.quantity }}</div>
                     </div>
                     <div class="text-body-2 font-weight-black pl-2">
-                      ${{ ((Number(item.product.discount_price || item.product.base_price || item.product.price || 0)) * item.quantity).toFixed(2) }}
+                      {{ cart.pricesReady ? '$' + (cart.unitPrice(item) * item.quantity).toFixed(2) : '—' }}
                     </div>
                   </div>
                 </template>
@@ -351,7 +352,7 @@
 
               <div class="d-flex justify-space-between mb-2">
                 <span class="text-grey-darken-1 font-weight-medium">Subtotal</span>
-                <span class="font-weight-bold">${{ cart.totalPrice.toFixed(2) }}</span>
+                <span class="font-weight-bold">{{ cart.pricesReady ? '$' + cart.totalPrice.toFixed(2) : '—' }}</span>
               </div>
               <div class="d-flex justify-space-between mb-2">
                 <span class="text-grey-darken-1 font-weight-medium">Shipping Charge</span>
@@ -375,7 +376,7 @@
 
               <div class="d-flex justify-space-between align-center mb-8">
                 <span class="text-h6 font-weight-black">Total (USD)</span>
-                <span class="text-h5 font-weight-black text-primary">${{ cart.totalPrice.toFixed(2) }}</span>
+                <span class="text-h5 font-weight-black text-primary">{{ cart.pricesReady ? '$' + cart.totalPrice.toFixed(2) : '—' }}</span>
               </div>
 
               <v-btn
@@ -385,6 +386,7 @@
                 class="rounded-lg text-none font-weight-bold text-h6"
                 elevation="0"
                 :loading="placingOrder"
+                :disabled="!cart.pricesReady"
                 @click="placeOrder"
               >
                 Place Order
@@ -551,6 +553,7 @@ const saveAddress = async () => {
 }
 
 const placeOrder = async () => {
+    if (!cart.pricesReady) return
     if (!addressStore.selectedAddressId) {
         alert('Please select a delivery address')
         return
@@ -566,6 +569,7 @@ const placeOrder = async () => {
             },
             body: {
                 address_id: addressStore.selectedAddressId,
+                exchange_rate: cart.items[0]?.product?.pricing?.rate,
                 notes: ''
             }
         })
@@ -580,6 +584,7 @@ const placeOrder = async () => {
         }
     } catch (err) {
         console.error('Error placing order:', err)
+        if (err.response?.status === 409) await cart.fetchCart()
         alert(Object.values(err.data?.errors || {}).flat()[0] || err.data?.message || 'Failed to place order. Please try again.')
     } finally {
         placingOrder.value = false
@@ -587,6 +592,7 @@ const placeOrder = async () => {
 }
 
 const downloadInvoice = async () => {
+    if (!cart.pricesReady) return
     const doc = new jsPDF()
     const company = companyInfo.value || {
         name: "FGXMART Global Trading LLC",
@@ -706,7 +712,7 @@ const downloadInvoice = async () => {
 
     // Items Table
     const tableData = cart.items.map(item => {
-        const unitPrice = Number(item.product.discount_price || item.product.price || 0)
+        const unitPrice = cart.unitPrice(item)
         return [
             item.product.name,
             item.quantity,

@@ -1853,6 +1853,42 @@ test('homepage brands load dynamically and loop seamlessly only above nine brand
   } finally {brandFixtures=original;await context.close()}
 })
 
+test('admin prices are entered in INR while refreshed shopping carts and PDFs use USD amounts', {timeout:120_000}, async () => {
+  const original = structuredClone(product)
+  Object.assign(product,{base_price:'1000.00',discount_price:'800.00'})
+  const context=await newTestContext({acceptDownloads:true,viewport:{width:1440,height:1000},reducedMotion:'reduce'})
+  const page=await context.newPage(); const errors=[];page.on('pageerror',error=>errors.push(error.message))
+  try {
+    await page.goto(`${base}/admin-access`,{waitUntil:'networkidle'})
+    await page.getByLabel('Email address',{exact:true}).fill('admin@example.test');await page.getByLabel('Password',{exact:true}).fill('fixture-password')
+    await page.getByRole('button',{name:'Login to dashboard',exact:true}).click();await page.waitForURL('**/admin/dashboard')
+    for (const path of ['/admin/products/create','/admin/products/1/edit']) {
+      await page.goto(`${base}${path}`,{waitUntil:'networkidle'})
+      await page.getByLabel('Base Price (₹ INR)',{exact:true}).waitFor()
+      await page.getByLabel('Discount Price (₹ INR)',{exact:true}).waitFor()
+    }
+    assert.equal(await page.getByLabel('Base Price (₹ INR)',{exact:true}).inputValue(),'1000.00')
+    await page.getByLabel('Base Price (₹ INR)',{exact:true}).fill('1200')
+    await page.getByRole('button',{name:'Update Product',exact:true}).click();await page.waitForURL('**/admin/products')
+    assert.match(requests.findLast(request=>request.url==='/api/v1/admin/products/1'&&request.method==='POST').body,/name="base_price"\r\n\r\n1200/)
+    Object.assign(product,{base_price:'10.00',discount_price:'8.00',currency:'USD',pricing:{source_currency:'INR',currency:'USD',rate:0.01}})
+    await context.addInitScript(raw=>{if(!localStorage.getItem('guest_cart'))localStorage.setItem('guest_cart',JSON.stringify([{product_id:raw.id,product:raw,quantity:2,options:null}]))},{...original,base_price:'1000.00',discount_price:'800.00'})
+    await page.goto(`${base}/cart`,{waitUntil:'networkidle'})
+    await page.locator('.cart-row').getByText('$8.00',{exact:true}).waitFor()
+    await page.locator('.cart-row').getByText('$16.00',{exact:true}).waitFor()
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('guest_cart'))[0].product.currency),'USD')
+    await page.screenshot({path:'test-artifacts/usd-shopping-cart.png',fullPage:true})
+    await page.route('**/api/v1/cart',route=>route.fulfill({json:[{id:1,product_id:1,product,quantity:2,options:null}]}))
+    await page.goto(`${base}/login?redirect=/checkout`,{waitUntil:'networkidle'})
+    await page.getByLabel('Email address',{exact:true}).fill('currency@example.test');await page.getByLabel('Password',{exact:true}).fill('customer-password')
+    await page.getByRole('button',{name:'Login',exact:true}).click();await page.waitForURL('**/checkout')
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download Proforma Invoice',exact:true}).click()])
+    const pdf=(await readFile(await download.path())).toString('latin1')
+    assert.match(pdf,/\$8\.00/);assert.match(pdf,/\$16\.00/)
+    assert.deepEqual(errors,[])
+  } finally {for(const key of Object.keys(product))delete product[key];Object.assign(product,original);await context.close()}
+})
+
 test('checkout generates a downloadable proforma PDF with the patched jsPDF dependency', {timeout:120_000}, async () => {
   const context=await newTestContext({acceptDownloads:true})
   await context.addInitScript(product=>{localStorage.setItem('guest_cart',JSON.stringify([{product_id:product.id,product,quantity:2,options:null}]))},product)

@@ -1,29 +1,57 @@
 import { defineStore } from 'pinia'
 import { useAuthStore } from './auth'
+import { cartItemPrice } from '~/utils/cartPricing'
 
 export const useCartStore = defineStore('cart', {
     state: () => ({
         items: [],
         loading: false,
+        pricingLoading: false,
         updatingItems: [] // Track IDs of items being updated
     }),
 
     getters: {
         totalItems: (state) => state.items.reduce((sum, item) => sum + item.quantity, 0),
-        totalPrice: (state) => state.items.reduce((sum, item) => {
-            const price = Number(item.product.discount_price || item.product.base_price || 0)
-            return sum + (price * item.quantity)
-        }, 0),
+        totalPrice: (state) => state.items.reduce((sum, item) => sum + Math.round(cartItemPrice(item) * 100) * item.quantity, 0) / 100,
+        hasUnavailablePrices: state => state.items.some(item => item.pricing_unavailable),
+        pricesReady: state => !state.pricingLoading && !state.loading && !state.items.some(item => item.pricing_unavailable),
         isEmpty: (state) => state.items.length === 0
     },
 
     actions: {
         // Initialize cart from localStorage (for guests)
-        initCart() {
+        async initCart() {
             const savedCart = localStorage.getItem('guest_cart')
             if (savedCart) {
-                this.items = JSON.parse(savedCart)
+                try { const parsed = JSON.parse(savedCart); this.items = Array.isArray(parsed) ? parsed.map(item => ({ ...item, pricing_unavailable: item.product?.currency !== 'USD' })) : [] } catch { this.items = [] }
             }
+            if (!useAuthStore().isLoggedIn && this.items.length) await this.refreshGuestPrices()
+        },
+
+        unitPrice(item) { return cartItemPrice(item) },
+
+        async refreshPrices() {
+            if (useAuthStore().isLoggedIn) await this.fetchCart()
+            else await this.refreshGuestPrices()
+        },
+
+        async refreshGuestPrices() {
+            this.pricingLoading = true
+            const items = this.items
+            const config = useRuntimeConfig()
+            const products = new Map()
+            await Promise.all([...new Set(items.map(item => item.product?.slug).filter(Boolean))].map(async slug => {
+                try {
+                    const response = await $fetch(`${config.public.apiBase}/products/${encodeURIComponent(slug)}`, { timeout: 10000, retry: 0 })
+                    if (response.data) products.set(slug, response.data)
+                } catch {}
+            }))
+            if (useAuthStore().isLoggedIn || this.items !== items) { this.pricingLoading = false; return }
+            this.items = items.map(item => {
+                const product = products.get(item.product?.slug)
+                return product ? { ...item, product, pricing_unavailable: false } : { ...item, pricing_unavailable: true }
+            })
+            try { this.persistGuestCart() } finally { this.pricingLoading = false }
         },
 
         async fetchCart() {
@@ -53,11 +81,11 @@ export const useCartStore = defineStore('cart', {
             // Emit GA4 add_to_cart event
             gtag('event', 'add_to_cart', {
                 currency: 'USD',
-                value: Number(product.discount_price || product.base_price || 0) * quantity,
+                value: cartItemPrice({ product, options }) * quantity,
                 items: [{
                     item_id: product.id,
                     item_name: product.name,
-                    price: Number(product.discount_price || product.base_price || 0),
+                    price: cartItemPrice({ product, options }),
                     quantity: quantity
                 }]
             })

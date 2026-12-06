@@ -115,12 +115,13 @@
           <div class="card-header"><h2 class="card-title">Pricing & Inventory</h2></div>
           <div class="card-body">
             <div class="form-group">
-              <label>Base Price ($)</label>
-              <input v-model="formData.base_price" type="number" class="form-input tw:input" step="0.01">
+              <p class="text-caption mb-3">Enter prices in INR. Shoppers see USD using the latest available exchange rate.</p>
+              <label for="product-base-price">Base Price (₹ INR)</label>
+              <input id="product-base-price" min="0" v-model="formData.base_price" type="number" class="form-input tw:input" step="0.01">
             </div>
             <div class="form-group">
-              <label>Discount Price ($)</label>
-              <input v-model="formData.discount_price" type="number" class="form-input tw:input" step="0.01">
+              <label for="product-discount-price">Discount Price (₹ INR)</label>
+              <input id="product-discount-price" min="0" v-model="formData.discount_price" type="number" class="form-input tw:input" step="0.01">
             </div>
             <div class="form-group">
               <label>Stock Quantity</label>
@@ -142,7 +143,7 @@
             <div v-else class="variations-table">
                <div class="v-table-header">
                  <span>Value</span>
-                 <span>Price +/-</span>
+                 <span>Price +/- (₹ INR)</span>
                  <span>Stock</span>
                  <span>Action</span>
                </div>
@@ -177,7 +178,7 @@
                   </div>
                   <div class="row small-gap">
                     <div class="form-group col">
-                      <label>Price Adjustment (+/-)</label>
+                      <label>Price Adjustment (₹ INR, +/-)</label>
                       <input v-model="editingVariation.price_adjustment" type="number" step="0.01" class="form-input tw:input">
                     </div>
                     <div class="form-group col">
@@ -201,15 +202,7 @@
           <div class="card-header"><h2 class="card-title">Availability</h2></div>
           <div class="card-body">
             <div class="form-group">
-              <label>Shipping Countries</label>
-              <div class="multi-select-box">
-                <div v-for="country in countries" :key="country.id" class="checkbox-item">
-                  <label class="checkbox-container">
-                    <input class="tw:checkbox tw:checkbox-primary" type="checkbox" :value="country.id" v-model="formData.countries">
-                    <span class="label-text">{{ country.name }}</span>
-                  </label>
-                </div>
-              </div>
+              <AdminProductsShippingCountries v-model="formData.countries" :countries="countries" :disabled="saving" />
             </div>
             <div class="switch-container">
               <span class="switch-label">Product Status (Active)</span>
@@ -454,7 +447,7 @@ const handleSave = async () => {
     fd.append('summary', formData.summary || '')
     fd.append('description', formData.description || '')
     fd.append('base_price', formData.base_price)
-    fd.append('discount_price', formData.discount_price || '')
+    fd.append('discount_price', formData.discount_price ?? '')
     fd.append('stock_quantity', formData.stock_quantity)
     fd.append('status', formData.status ? '1' : '0')
     fd.append('is_featured', formData.is_featured ? '1' : '0')
