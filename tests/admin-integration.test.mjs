@@ -71,7 +71,7 @@ const newTestContext = async (options = {}, savedLocation = true) => {
   })
   return context
 }
-const adminPaths = ['/admin', '/admin/dashboard', '/admin/analytics', '/admin/products', '/admin/products/create', '/admin/products/1/edit', '/admin/categories', '/admin/brands', '/admin/attributes', '/admin/countries', '/admin/zipcodes', '/admin/orders', '/admin/orders/FGX-TEST', '/admin/company-settings', '/admin/terms-and-conditions', '/admin/privacy-policy', '/admin/faqs', '/admin/pages', '/admin/pages/create', '/admin/pages/edit/1', '/admin/roles', '/admin/roles/create', '/admin/roles/1', '/admin/permissions']
+const adminPaths = ['/admin', '/admin/dashboard', '/admin/analytics', '/admin/products', '/admin/products/create', '/admin/products/1/edit', '/admin/categories', '/admin/brands', '/admin/attributes', '/admin/packaging-weights', '/admin/countries', '/admin/zipcodes', '/admin/orders', '/admin/orders/FGX-TEST', '/admin/company-settings', '/admin/terms-and-conditions', '/admin/privacy-policy', '/admin/faqs', '/admin/pages', '/admin/pages/create', '/admin/pages/edit/1', '/admin/roles', '/admin/roles/create', '/admin/roles/1', '/admin/permissions']
 
 before(async () => {
   upstream = createServer(async (req, res) => {
@@ -2258,4 +2258,49 @@ test('five homepage categories keep four visible and loop one card at a time wit
     assert.equal(await carousel.locator('.category-slide[aria-hidden=true]').first().isVisible(),false)
     assert.equal(await carousel.locator('.category-slide:not([aria-hidden=true])').count(),5)
   } finally { categoryFixtures.pop(); await context.close() }
+})
+
+
+test('packaging weight page supports add edit delete and mobile inputs', { timeout: 90_000 }, async () => {
+  const context = await newTestContext()
+  const page = await context.newPage()
+  let rows = [{ id: 1, cart_weight: '16-20 kg', packaging_weight: '1.750' }]
+  await page.route('**/api/admin/packaging-weights**', async route => {
+    const request = route.request()
+    if (request.method() === 'POST') rows.push({ id: 2, ...request.postDataJSON() })
+    if (request.method() === 'PUT') rows = rows.map(row => row.id === 2 ? { id: 2, ...request.postDataJSON() } : row)
+    if (request.method() === 'DELETE') rows = rows.filter(row => row.id !== 2)
+    await route.fulfill({ json: request.method() === 'GET' ? { data: rows, current_page: 1, last_page: 1, total: rows.length, from: 1, to: rows.length } : { message: 'Saved' } })
+  })
+  await page.goto(`${base}/admin-access`)
+  await page.getByLabel('Email address').fill('admin@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password')
+  await page.getByRole('button', { name: 'Login to dashboard', exact: true }).click()
+  await page.waitForURL('**/admin/dashboard')
+  await page.goto(`${base}/admin/packaging-weights`)
+  await page.getByRole('cell', { name: '1.75 kg', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Add Packaging Weight', exact: false }).click()
+  const add = page.getByRole('dialog', { name: 'Add Packaging Weight', exact: true })
+  await add.getByLabel('Cart Weight (kg)').fill('91-100 kg')
+  await add.getByLabel('Packaging Weight (kg)').fill('5.125')
+  await add.getByRole('button', { name: 'Save', exact: true }).click()
+  await add.waitFor({ state: 'hidden' })
+  await page.getByRole('cell', { name: '5.125 kg', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Edit 91-100 kg', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit Packaging Weight', exact: true })
+  await edit.getByLabel('Packaging Weight (kg)').fill('6')
+  await edit.getByRole('button', { name: 'Save', exact: true }).click()
+  await edit.waitFor({ state: 'hidden' })
+  await page.getByRole('cell', { name: '6 kg', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Delete 91-100 kg', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete Packaging Weight', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('cell', { name: '91-100 kg', exact: true }).waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Add Packaging Weight', exact: false }).click()
+  await add.waitFor()
+  assert.equal(await add.locator('input').count(), 2)
+  assert.ok(await add.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
+  await mkdir('test-artifacts', { recursive: true })
+  await page.screenshot({ path: 'test-artifacts/packaging-weight-mobile.png', fullPage: true })
+  await context.close()
 })

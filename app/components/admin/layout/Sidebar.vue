@@ -74,6 +74,11 @@ const menuItems = [
         icon: List
       },
       {
+        label: 'Packaging Weight',
+        path: '/admin/packaging-weights',
+        icon: Package
+      },
+      {
         label: 'Brands',
         path: '/admin/brands',
         icon: Tag
